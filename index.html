@@ -97,6 +97,9 @@ main{padding-bottom:calc(var(--tab-h) + var(--safe-b) + 24px)}
 .log-row .time{width:64px;flex:none;font-family:var(--f-round);font-variant-numeric:tabular-nums;font-size:15px;line-height:1.15;color:var(--ink-2)}
 .log-row .time small{display:block;font-size:12px;color:var(--ink-3)}
 .log-row .txt{flex:1;overflow-wrap:anywhere}
+.gbar{height:8px;border-radius:4px;background:var(--line);margin-top:10px;overflow:hidden}
+.gbar i{display:block;height:100%;background:var(--leaf);border-radius:4px}
+.gmeta{font-size:14px;color:var(--ink-2);margin-top:6px}
 .lmeta{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2);margin-top:2px}
 .lmeta i,.catsum i{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
 .catsum{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px}
@@ -161,7 +164,7 @@ main{padding-bottom:calc(var(--tab-h) + var(--safe-b) + 24px)}
 .btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 
 /* Tab bar */
-.tabs{position:fixed;left:0;right:0;bottom:0;height:calc(var(--tab-h) + var(--safe-b));padding-bottom:var(--safe-b);display:grid;grid-template-columns:repeat(4,1fr);background:color-mix(in srgb,var(--card) 92%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);z-index:6}
+.tabs{position:fixed;left:0;right:0;bottom:0;height:calc(var(--tab-h) + var(--safe-b));padding-bottom:var(--safe-b);display:grid;grid-template-columns:repeat(5,1fr);background:color-mix(in srgb,var(--card) 92%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);z-index:6}
 .tab{border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:600;color:var(--ink-3)}
 .tab svg{width:26px;height:26px}
 .tab[aria-current="page"]{color:var(--focus)}
@@ -191,6 +194,7 @@ main{padding-bottom:calc(var(--tab-h) + var(--safe-b) + 24px)}
 <body>
 <main>
   <section id="v-today" class="view" aria-label="Today"></section>
+  <section id="v-goals" class="view" aria-label="Goals" hidden></section>
   <section id="v-habits" class="view" aria-label="Habits" hidden></section>
   <section id="v-agent" class="view" aria-label="Agent" hidden></section>
   <section id="v-settings" class="view" aria-label="Settings" hidden></section>
@@ -200,6 +204,10 @@ main{padding-bottom:calc(var(--tab-h) + var(--safe-b) + 24px)}
   <button class="tab" data-tab="today" aria-current="page">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 17a9 9 0 0 1 18 0"/><circle cx="12" cy="17" r="2.2" fill="currentColor"/><path d="M12 4v2M4.6 8.6l1.4 1.4M19.4 8.6 18 10M2 21h20"/></svg>
     Today
+  </button>
+  <button class="tab" data-tab="goals">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>
+    Goals
   </button>
   <button class="tab" data-tab="habits">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="7" r="2.5"/><circle cx="12" cy="7" r="2.5" fill="currentColor"/><circle cx="19" cy="7" r="2.5" fill="currentColor"/><circle cx="5" cy="16" r="2.5" fill="currentColor"/><circle cx="12" cy="16" r="2.5"/><circle cx="19" cy="16" r="2.5" fill="currentColor"/></svg>
@@ -231,7 +239,7 @@ const PROVIDERS = {
   custom:     { name: 'your AI service', model: '',               keyUrl: '' }
 };
 const blank = () => ({
-  v: 1, items: [], done: {}, habits: [], habitLog: {}, log: [], chat: [],
+  v: 1, items: [], done: {}, habits: [], habitLog: {}, log: [], chat: [], goals: [], notes: [],
   settings: { name: '', dayStart: '06:00', dayEnd: '23:00', provider: 'gemini', apiKey: '', model: '', baseUrl: '' }
 });
 function load() {
@@ -309,7 +317,94 @@ function streak(id) {
   while (habitDone(k, id) && n < 3650) { n++; k = addDays(k, -1); }
   return n;
 }
-function dayStats(k) { const its = itemsFor(k); return { total: its.length, done: its.filter(i => isDone(k, i.id)).length }; }
+function dayStats(k) {
+  const its = itemsFor(k), gs = goalsFor(k);
+  return { total: its.length + gs.length, done: its.filter(i => isDone(k, i.id)).length + gs.filter(g => goalDoneOn(g, k)).length };
+}
+
+/* ---------- Goals ---------- */
+// A goal has a finish date and, if it can be counted, a target (like 320 pages).
+// Each day it adds one step to the plan: what's left, spread over the days left.
+const daysBetween = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 86400000);
+const fmtDay = k => { const d = parseKey(k); return `${d.getDate()} ${MO[d.getMonth()].slice(0, 3)}`; };
+const goalSum = (g, pred) => Object.entries(g.progress || {}).reduce((s, [d, v]) => pred(d) ? s + (+v || 0) : s, 0);
+const goalTotal = g => goalSum(g, () => true);
+const goalDays = g => Object.values(g.progress || {}).filter(v => v > 0).length;
+function goalQuota(g, k) {
+  if (!g.target) return 1;
+  const left = Math.max(0, g.target - goalSum(g, d => d < k));
+  return Math.ceil(left / Math.max(1, daysBetween(k, g.end) + 1));
+}
+const goalFinished = g => !!g.done || (g.target > 0 && goalTotal(g) >= g.target);
+function goalsFor(k) {
+  return (S.goals || []).filter(g => !g.done && k >= g.start && k <= g.end && (!g.target || goalSum(g, d => d < k) < g.target));
+}
+const goalDoneOn = (g, k) => ((g.progress || {})[k] || 0) >= Math.max(1, goalQuota(g, k));
+const goalStepText = (g, k) => g.target ? `${goalQuota(g, k)} ${g.unit}` : 'work on it';
+const daysLeftText = n => n > 1 ? `${n} days left` : n === 1 ? '1 day left' : 'last day';
+
+function renderGoals() {
+  const t = todayKey(), sk = skyStyle();
+  const closed = g => goalFinished(g) || g.end < t;
+  const list = S.goals.slice().sort((a, b) => (closed(a) - closed(b)) || a.end.localeCompare(b.end));
+  const cards = list.map(g => {
+    const fin = goalFinished(g), over = !fin && g.end < t, left = Math.max(0, daysBetween(t, g.end));
+    const tot = goalTotal(g), span = Math.max(1, daysBetween(g.start, g.end) + 1);
+    const pct = g.target ? Math.min(100, Math.round(tot / g.target * 100)) : Math.min(100, Math.round(goalDays(g) / span * 100));
+    const line = fin ? (g.target ? `Finished: ${tot} of ${g.target} ${g.unit}` : 'Finished')
+      : over ? `Ended ${fmtDay(g.end)}${g.target ? `, reached ${tot} of ${g.target} ${g.unit}` : ''}`
+      : g.start > t ? `Starts ${fmtDay(g.start)}`
+      : g.target ? `${tot} of ${g.target} ${g.unit}, ${daysLeftText(left)}, about ${goalQuota(g, t)} ${g.unit} a day`
+      : `Worked on it ${goalDays(g)} of ${span} days, ${daysLeftText(left)}`;
+    return `<div class="habit"><div class="habit-top"><button class="habit-name" data-act="edit-goal" data-id="${esc(g.id)}">${esc(g.title)}</button><span class="streak">by ${fmtDay(g.end)}</span></div><div class="gbar"><i style="width:${pct}%"></i></div><div class="gmeta">${esc(line)}</div></div>`;
+  }).join('');
+  $('#v-goals').innerHTML = `
+  <header class="${sk.cls} compact-sky" style="${sk.style}"><h1>Goals</h1><div class="sub">Big goals, split into a small step each day</div></header>
+  <div class="section"><div class="group">
+    ${cards || '<div class="empty">No goals yet. Add one here, or tell the agent something like “I want to finish a 300-page book in 3 weeks”.</div>'}
+    <button class="addrow" data-act="new-goal"><span aria-hidden="true" style="font-size:22px;line-height:1">+</span> Add a goal</button>
+  </div><p class="hint">Each active goal adds one step to your Today plan. Countable goals spread what’s left over the days left, so a missed day makes the next steps a little bigger.</p></div>`;
+}
+function goalSheet(g) {
+  const isNew = !g, t = todayKey();
+  g = g || { id: '', title: '', start: t, end: addDays(t, 20), target: 0, unit: '' };
+  openSheet(`<h3 id="sheet-title">${isNew ? 'New goal' : 'Edit goal'}</h3>
+  <form data-form="goal" data-id="${esc(g.id)}">
+    <div class="f"><label for="g-title">Goal</label><input id="g-title" class="field" name="title" required value="${esc(g.title)}" placeholder="e.g. Finish Atomic Habits" autocomplete="off"></div>
+    <div class="f two"><div><label for="g-target">Amount (optional)</label><input id="g-target" class="field" name="target" type="number" inputmode="numeric" min="0" value="${g.target || ''}" placeholder="e.g. 320"></div><div><label for="g-unit">Unit</label><input id="g-unit" class="field" name="unit" value="${esc(g.unit)}" placeholder="e.g. pages" autocomplete="off"></div></div>
+    <div class="f two"><div><label for="g-start">Start</label><input id="g-start" class="field" type="date" name="start" required value="${esc(g.start)}"></div><div><label for="g-end">Finish by</label><input id="g-end" class="field" type="date" name="end" required value="${esc(g.end)}"></div></div>
+    <p class="hint" style="margin:-4px 0 12px">Leave the amount empty for goals you can’t count. You’ll get a daily “work on it” step instead.</p>
+    <div class="actions"><button type="button" class="btn soft" data-act="close-sheet">Cancel</button><button class="btn" type="submit">${isNew ? 'Add goal' : 'Save'}</button></div>
+    ${isNew ? '' : `<div class="actions" style="margin-top:10px"><button type="button" class="btn soft" data-act="goal-complete" data-id="${esc(g.id)}">${g.done ? 'Mark as not finished' : 'Mark as finished'}</button><button type="button" class="btn danger" data-act="del-goal" data-id="${esc(g.id)}">Delete goal</button></div>`}
+  </form>`);
+}
+
+/* ---------- Patterns the agent learns from ---------- */
+function patternsText() {
+  const t = todayKey(), days = Array.from({ length: 14 }, (_, i) => addDays(t, i - 14));
+  const out = [];
+  S.items.filter(i => i.repeat && i.repeat !== 'none').forEach(i => {
+    const occ = days.filter(k => occursOn(i, k)); if (!occ.length) return;
+    const missed = {};
+    occ.filter(k => !isDone(k, i.id)).forEach(k => { const w = WD[parseKey(k).getDay()].slice(0, 3); missed[w] = (missed[w] || 0) + 1; });
+    const worst = Object.entries(missed).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]).join(' and ');
+    out.push(`- Routine "${i.title}" (${i.time || 'anytime'}): done ${occ.length - Object.values(missed).reduce((s, n) => s + n, 0)} of ${occ.length} days${worst ? `, missed most on ${worst}` : ''}`);
+  });
+  S.habits.forEach(h => out.push(`- Habit "${h.name}": done ${days.filter(k => habitDone(k, h.id)).length} of 14 days`));
+  const freq = {};
+  S.log.filter(l => l.date >= days[0] && l.date < t).forEach(l => {
+    const key = l.text.toLowerCase().trim(); const f = freq[key] = freq[key] || { n: 0, mins: [], text: l.text };
+    f.n++; if (l.time) f.mins.push(toMin(l.time));
+  });
+  Object.values(freq).filter(f => f.n >= 2).sort((a, b) => b.n - a.n).slice(0, 12).forEach(f => {
+    const avg = f.mins.length ? Math.round(f.mins.reduce((s, x) => s + x, 0) / f.mins.length) : null;
+    out.push(`- Logged "${f.text}" ${f.n} times${avg != null ? `, usually around ${fmtTime(pad(Math.floor(avg / 60)) + ':' + pad(avg % 60))}` : ''}`);
+  });
+  const cat = {};
+  S.log.filter(l => l.date >= days[0] && l.date < t && l.cat).forEach(l => { cat[l.cat] = (cat[l.cat] || 0) + (l.mins || 0); });
+  if (Object.keys(cat).length) out.push('- Logged minutes by category: ' + Object.entries(cat).map(([c, m]) => `${c} ${m}`).join(', '));
+  return out.length ? out.join('\n') : '(not enough history yet)';
+}
 
 /* ---------- Sky ---------- */
 function sky(date) {
@@ -342,8 +437,8 @@ const undoSnaps = new Map();
 function render() {
   paintThemeColor();
   document.querySelectorAll('.tab').forEach(b => { if (b.dataset.tab === view.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  ['today', 'habits', 'agent', 'settings'].forEach(t => { $('#v-' + t).hidden = t !== view.tab; });
-  ({ today: renderToday, habits: renderHabits, agent: renderAgent, settings: renderSettings })[view.tab]();
+  ['today', 'goals', 'habits', 'agent', 'settings'].forEach(t => { $('#v-' + t).hidden = t !== view.tab; });
+  ({ today: renderToday, goals: renderGoals, habits: renderHabits, agent: renderAgent, settings: renderSettings })[view.tab]();
 }
 
 function arcSVG(k, its) {
@@ -390,11 +485,12 @@ function renderToday() {
   let next = '';
   if (isToday) {
     const pending = its.filter(i => !isDone(k, i.id));
+    const gAll = goalsFor(k), gPending = gAll.filter(g => !goalDoneOn(g, k));
     const upcoming = pending.find(i => i.time && toMin(i.time) >= nm) || pending.find(i => i.time && toMin(i.end || i.time) >= nm);
-    if (!its.length) next = 'Nothing planned yet';
-    else if (!pending.length) next = 'All done for today';
+    if (!its.length && !gAll.length) next = 'Nothing planned yet';
+    else if (!pending.length && !gPending.length) next = 'All done for today';
     else if (upcoming) next = `Next: ${upcoming.title}, ${fmtTime(upcoming.time)}`;
-    else next = `${pending.length} still open`;
+    else next = `${pending.length + gPending.length} still open`;
   }
 
   let rows = '';
@@ -414,7 +510,13 @@ function renderToday() {
     </div>`;
   });
   if (!nowPlaced && its.length) rows += `<div class="nowline">Now ${esc(fmtTime(nowHM()))}</div>`;
-  if (!its.length) rows = `<div class="empty">${isToday ? 'Your day is open. Add your first task, or ask the agent to plan it.' : 'Nothing planned for this day.'}</div>`;
+  const gs = goalsFor(k);
+  gs.forEach(g => {
+    const done = goalDoneOn(g, k);
+    const meta = g.target ? `Goal, ${goalTotal(g)} of ${g.target} ${g.unit} so far` : `Goal, ${daysLeftText(daysBetween(k, g.end))}`;
+    rows += `<div class="row${done ? ' done' : ''}"><div class="time"><small>Goal</small></div><button class="what" data-act="tab" data-tab="goals"><span class="t">${esc(g.target ? g.title + ': ' + goalStepText(g, k) : g.title)}</span><span class="m">${esc(meta)}</span></button><button class="check" data-act="toggle-goal" data-id="${esc(g.id)}" aria-pressed="${done}" aria-label="${done ? 'Mark not done' : 'Mark done'}: ${esc(g.title)}"><span></span></button></div>`;
+  });
+  if (!its.length && !gs.length) rows = `<div class="empty">${isToday ? 'Your day is open. Add your first task, or ask the agent to plan it.' : 'Nothing planned for this day.'}</div>`;
 
   const logs = S.log.filter(l => l.date === k).sort(logSort);
   const sums = {};
@@ -489,7 +591,7 @@ function renderAgent() {
     const undo = undoSnaps.has(m.ts) ? `<button class="undo" data-act="undo" data-ts="${m.ts}">Undo these changes</button>` : '';
     return `<div class="msg assistant">${esc(m.text)}${did}${undo}</div>`;
   }).join('');
-  const chips = ['Plan my day', 'What’s next?', 'How did I do this week?', 'Add gym at 7 pm on weekdays'];
+  const chips = ['Plan my day', 'Review my week', 'I want to finish a 300-page book in 3 weeks', 'What’s next?'];
   $('#v-agent').innerHTML = `
   <header class="${sk.cls} compact-sky" style="${sk.style}"><h1>Agent</h1><div class="sub">${hasKey ? `Using ${esc(p.name)}${s.provider === 'custom' ? '' : ' (' + esc(s.model || p.model) + ')'}` : 'Not connected to an AI model yet'}</div></header>
   ${hasKey ? '' : `<div class="notice"><strong>Connect a free AI model</strong>Your plan and habits work without it. To talk to the agent, add a free Gemini or OpenRouter key in Settings. The key stays on this phone.<div class="btn-row"><button class="btn" data-act="tab" data-tab="settings">Open Settings</button></div></div>`}
@@ -534,6 +636,10 @@ function renderSettings() {
       <div class="btn-row"><button class="btn soft" data-act="test-ai">Test connection</button></div></div>
   </div><p class="hint">Your key is saved only on this phone and is sent only to the service you picked. Never put it in your GitHub files.</p></div>
 
+  <div class="section"><h2>What your agent has learned</h2><div class="group">
+    ${S.notes.length ? S.notes.map(n => `<div class="log-row"><div class="txt">${esc(n.text)}</div><button class="x" data-act="del-note" data-id="${esc(n.id)}" aria-label="Forget: ${esc(n.text)}">×</button></div>`).join('') : '<div class="empty">Nothing yet. As you chat, the agent saves useful things about your routine here. Delete anything you don’t want it to keep.</div>'}
+  </div></div>
+
   <div class="section"><h2>Backup</h2><div class="group"><div class="set">
     <p style="margin-top:0">Your data lives only on this phone. Download a backup now and then; your API key isn't included.</p>
     <div class="btn-row"><button class="btn" data-act="backup">Download backup</button><button class="btn soft" data-act="restore">Restore backup</button></div>
@@ -542,7 +648,7 @@ function renderSettings() {
   <div class="section"><h2>Danger zone</h2><div class="group"><div class="set">
     <button class="btn danger" data-act="erase" id="erase-btn">Erase all data</button>
   </div></div>
-  <p class="hint">My Day Agent v1.3. Open source under the MIT license.</p></div>`;
+  <p class="hint">My Day Agent v1.4. Open source under the MIT license.</p></div>`;
 }
 
 /* ---------- Sheets ---------- */
@@ -581,7 +687,7 @@ function toast(msg, undoFn) {
   if (undoFn) t.querySelector('button').onclick = () => { undoFn(); t.hidden = true; };
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, undoFn ? 6000 : 3500);
 }
-const snapData = () => JSON.stringify({ items: S.items, done: S.done, habits: S.habits, habitLog: S.habitLog, log: S.log });
+const snapData = () => JSON.stringify({ items: S.items, done: S.done, habits: S.habits, habitLog: S.habitLog, log: S.log, goals: S.goals, notes: S.notes });
 function restoreData(json) { const d = JSON.parse(json); Object.assign(S, d); save(); render(); }
 
 /* ---------- Agent ---------- */
@@ -608,6 +714,12 @@ function buildContext() {
   lines.push('', "TODAY'S ACTIVITY LOG:");
   const lg = S.log.filter(l => l.date === t).sort(logSort);
   lines.push(...(lg.length ? lg.map(l => `- ${l.time || '?'} ${l.text}${l.cat ? ' [' + l.cat + ']' : ''}${l.mins ? ' ' + l.mins + ' min' : ''}`) : ['(empty)']));
+  lines.push('', 'GOALS:');
+  const ag = S.goals.filter(g => !goalFinished(g) && g.end >= t);
+  lines.push(...(ag.length ? ag.map(g => `- id=${g.id} | ${g.title} | ${g.target ? goalTotal(g) + '/' + g.target + ' ' + g.unit : 'not countable, worked on ' + goalDays(g) + ' days'} | ${g.start} to ${g.end} | ${daysLeftText(Math.max(0, daysBetween(t, g.end)))} | today's step: ${goalStepText(g, t)}${goalDoneOn(g, t) ? ' (DONE)' : ''}`) : ['(none)']));
+  lines.push('', 'PATTERNS FROM THE LAST 14 DAYS:', patternsText());
+  lines.push('', 'THINGS YOU HAVE LEARNED ABOUT THE USER:');
+  lines.push(...(S.notes.length ? S.notes.map(n => `- id=${n.id} | ${n.text}`) : ['(none)']));
   lines.push('', 'PLAN COMPLETION, LAST 7 DAYS:');
   lines.push(days.map(k => { const s = dayStats(k); return `${k}: ${s.done}/${s.total}`; }).join('; '));
   lines.push('', `Respond with ONLY a JSON object, no other text:
@@ -620,6 +732,12 @@ Allowed actions:
 {"type":"add_habit","name":"..."}
 {"type":"check_habit","id":"...","date":"YYYY-MM-DD","done":true or false}
 {"type":"delete_habit","id":"..."}
+{"type":"add_goal","title":"...","end":"YYYY-MM-DD","start":"YYYY-MM-DD (default today)","target":number or 0,"unit":"pages, chapters, minutes, sessions..."}
+{"type":"goal_progress","id":"...","amount":number,"date":"YYYY-MM-DD (default today)"}
+{"type":"update_goal","id":"...", then any of "title","start","end","target","unit","done"}
+{"type":"delete_goal","id":"..."}
+{"type":"remember","text":"a short, lasting fact about the user's routine or preferences"}
+{"type":"forget","id":"..."}
 {"type":"log","text":"short activity name","date":"YYYY-MM-DD (default today)","time":"HH:MM or empty","approx":true if the time is your guess,"category":"work|learning|health|social|personal|rest","minutes":number or 0}
 Rules:
 - Use 24-hour HH:MM in actions. Use friendly 12-hour times in the reply.
@@ -633,6 +751,10 @@ Rules:
 - Use "date" for the day they are describing, so yesterday's summary goes on yesterday's date.
 - Mark matching plan items and habits done. Turn future plans ("need to call the bank tomorrow") into add_item on that date.
 - Never log the same activity twice; check today's activity log above first.
+- For a big goal ("finish this book by the 31st"), use add_goal. If it can be counted (pages, chapters, hours), set target and unit and tell the user the daily amount. If it can't be counted, set target 0 and also add 2 to 5 concrete step tasks on upcoming days with add_item.
+- When the user reports progress on a goal ("read 30 pages"), use goal_progress with that amount, and also log the activity.
+- Learn from PATTERNS and what you know about the user. When asked to plan or review, say what usually gets done or skipped and when, and suggest a better arrangement, like moving a routine they keep missing to a time they usually manage. Only change the plan when the user asks you to plan or agrees.
+- Use remember for useful, lasting facts about the user's routine or preferences (at most 2 per message). Never save health conditions, money details, passwords or other sensitive information.
 - After a day summary, recap in 2 to 4 short lines what you logged and what is still open.
 - Keep the reply under 100 words, warm and direct.`);
   return lines.join('\n');
@@ -694,6 +816,46 @@ function applyActions(actions) {
         S.habits = S.habits.filter(h => h.id !== habit.id);
         Object.values(S.habitLog).forEach(m => delete m[habit.id]);
         did.push('Deleted habit: ' + habit.name); break;
+      }
+      case 'add_goal': {
+        const title = String(a.title || '').trim().slice(0, 120); if (!title) break;
+        const start = validDate(a.start) ? a.start : t;
+        const end = validDate(a.end) && a.end >= start ? a.end : addDays(start, 29);
+        const target = Math.max(0, Math.round(+a.target || 0));
+        const g = { id: uid(), title, start, end, target, unit: target ? (String(a.unit || '').trim().slice(0, 20) || 'units') : '', progress: {}, createdAt: Date.now() };
+        S.goals.push(g); did.push(`New goal: ${title}, by ${fmtDay(end)}${target ? ` (about ${goalQuota(g, start > t ? start : t)} ${g.unit} a day)` : ''}`); break;
+      }
+      case 'goal_progress': {
+        const g = S.goals.find(x => x.id === a.id); if (!g) break;
+        const amt = Math.round(+a.amount || 0); if (!amt) break;
+        const k = validDate(a.date) && a.date <= t ? a.date : t;
+        g.progress = g.progress || {}; g.progress[k] = Math.max(0, (g.progress[k] || 0) + amt);
+        did.push(`${g.title}: ${amt > 0 ? '+' : ''}${amt}${g.unit ? ' ' + g.unit : ''}${g.target ? ` (${goalTotal(g)} of ${g.target})` : ''}`); break;
+      }
+      case 'update_goal': {
+        const g = S.goals.find(x => x.id === a.id); if (!g) break;
+        if (a.title) g.title = String(a.title).trim().slice(0, 120);
+        if (validDate(a.start)) g.start = a.start;
+        if (validDate(a.end) && a.end >= g.start) g.end = a.end;
+        if ('target' in a) g.target = Math.max(0, Math.round(+a.target || 0));
+        if (a.unit) g.unit = String(a.unit).trim().slice(0, 20);
+        if (g.target && !g.unit) g.unit = 'units';
+        if ('done' in a) g.done = !!a.done;
+        did.push('Updated goal: ' + g.title); break;
+      }
+      case 'delete_goal': {
+        const g = S.goals.find(x => x.id === a.id); if (!g) break;
+        S.goals = S.goals.filter(x => x !== g); did.push('Deleted goal: ' + g.title); break;
+      }
+      case 'remember': {
+        const text = String(a.text || '').trim().slice(0, 160); if (!text) break;
+        if (S.notes.some(n => n.text.toLowerCase() === text.toLowerCase())) break;
+        S.notes.push({ id: uid(), text, at: t }); if (S.notes.length > 40) S.notes = S.notes.slice(-40);
+        did.push('Remembered: ' + text); break;
+      }
+      case 'forget': {
+        const n = S.notes.find(x => x.id === a.id); if (!n) break;
+        S.notes = S.notes.filter(x => x !== n); did.push('Forgot: ' + n.text); break;
       }
       case 'log': {
         const text = String(a.text || '').trim().slice(0, 200); if (!text) break;
@@ -943,6 +1105,16 @@ document.addEventListener('click', e => {
     case 'del-log': { const before = snapData(); S.log = S.log.filter(l => l.id !== id); save(); renderToday(); toast('Log deleted.', () => restoreData(before)); break; }
     case 'toggle-habit': { const k = b.dataset.day; setHabit(k, id, !habitDone(k, id)); save(); renderHabits(); break; }
     case 'edit-habit': { const h = S.habits.find(x => x.id === id); if (h) habitSheet(h); break; }
+    case 'toggle-goal': { const g = S.goals.find(x => x.id === id); if (!g) break; const k = view.day; g.progress = g.progress || {}; if (goalDoneOn(g, k)) delete g.progress[k]; else g.progress[k] = goalQuota(g, k); save(); renderToday(); break; }
+    case 'new-goal': goalSheet(null); break;
+    case 'edit-goal': { const g = S.goals.find(x => x.id === id); if (g) goalSheet(g); break; }
+    case 'goal-complete': { const g = S.goals.find(x => x.id === id); if (g) { g.done = !g.done; save(); } closeSheet(); renderGoals(); break; }
+    case 'del-goal': {
+      const before = snapData(); const g = S.goals.find(x => x.id === id);
+      S.goals = S.goals.filter(x => x.id !== id);
+      save(); closeSheet(); render(); toast(`Deleted ${g ? g.title : 'goal'}.`, () => restoreData(before)); break;
+    }
+    case 'del-note': { S.notes = S.notes.filter(n => n.id !== id); save(); renderSettings(); break; }
     case 'del-habit': {
       const before = snapData(); const h = S.habits.find(x => x.id === id);
       S.habits = S.habits.filter(x => x.id !== id); Object.values(S.habitLog).forEach(m => delete m[id]);
@@ -993,6 +1165,16 @@ document.addEventListener('submit', e => {
     if (id) { const it = S.items.find(i => i.id === id); if (it) Object.assign(it, data); }
     else S.items.push(Object.assign({ id: uid(), createdAt: Date.now() }, data));
     save(); closeSheet(); renderToday();
+  } else if (kind === 'goal') {
+    const title = String(fd.get('title') || '').trim(); if (!title) return;
+    const start = validDate(fd.get('start')) ? fd.get('start') : todayKey();
+    let end = validDate(fd.get('end')) ? fd.get('end') : addDays(start, 20); if (end < start) end = start;
+    const target = Math.max(0, Math.round(+fd.get('target') || 0));
+    const data = { title: title.slice(0, 120), start, end, target, unit: target ? (String(fd.get('unit') || '').trim().slice(0, 20) || 'units') : '' };
+    const id = f.dataset.id;
+    if (id) { const g = S.goals.find(x => x.id === id); if (g) Object.assign(g, data); }
+    else S.goals.push(Object.assign({ id: uid(), progress: {}, createdAt: Date.now() }, data));
+    save(); closeSheet(); renderGoals();
   } else if (kind === 'ask') {
     const text = String(fd.get('text') || ''); askAgent(text);
   }
@@ -1015,7 +1197,7 @@ function tick() {
   const t = todayKey();
   if (t !== lastToday) { if (view.day === lastToday) view.day = t; lastToday = t; }
   if (!$('#sheet').hidden) return;
-  if (view.tab === 'today' || view.tab === 'habits') render(); else paintThemeColor();
+  if (view.tab === 'today' || view.tab === 'habits' || view.tab === 'goals') render(); else paintThemeColor();
 }
 setInterval(tick, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });

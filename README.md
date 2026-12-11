@@ -12,6 +12,8 @@ It runs as a web app from GitHub Pages and keeps all your data on your phone.
 - **Agent**: chat in plain English, for example "add gym 7 to 8 pm on weekdays", "I just finished reading" or "how did I do this week?". The agent adds, edits and ticks things off for you, and every change has an Undo button.
 - **Voice**: tap the blue mic (or "Say what you did" on Today) and just talk. The agent hears it and updates your plan, habits and log. Needs the Gemini key.
 - **Day summaries**: tell the agent your whole day in one go, in any order. It splits it into separate activities with times, categories (work, learning, health, social, personal, rest) and durations, ticks off matching plan items and habits, and adds anything you plan for later.
+- **Goals**: set a big goal with a finish date, like "finish a 320-page book by 31 December". It adds one step to your plan each day ("Atomic Habits: 15 pages") and adjusts the daily amount if you fall behind. You can also just tell the agent about the goal or your progress.
+- **Learns your patterns**: the agent looks at the last 14 days (what you usually do, skip, and when) and the notes it has saved about you, so its plans and reviews fit how you actually live. You can see and delete those notes in Settings.
 - **Backup**: download your data as a file and restore it later.
 
 ## Put it on your iPhone (about 10 minutes, free)
