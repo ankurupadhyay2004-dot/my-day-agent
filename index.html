@@ -518,7 +518,7 @@ function renderSettings() {
   <div class="section"><h2>Danger zone</h2><div class="group"><div class="set">
     <button class="btn danger" data-act="erase" id="erase-btn">Erase all data</button>
   </div></div>
-  <p class="hint">My Day Agent v1.0. Open source under the MIT license.</p></div>`;
+  <p class="hint">My Day Agent v1.1. Open source under the MIT license.</p></div>`;
 }
 
 /* ---------- Sheets ---------- */
@@ -677,15 +677,14 @@ function errorText(status, detail, pname) {
   if (status === 400 && /api key|API_KEY/i.test(detail)) return `${pname} didn't accept the API key. Check it in Settings.`;
   if (status === 401 || status === 403) return `${pname} didn't accept the API key. Check it in Settings.`;
   if (status === 404) return `${pname} couldn't find that model. Check the model name in Settings, or leave it empty for the default.`;
+  if (status >= 500 && status <= 504) return `${pname} is busy right now because a lot of people are using the free model. Try again in a minute, or pick OpenRouter in Settings.`;
   if (status === 429) return `The free limit on ${pname} is used up for now. Wait a minute and try again; if the daily limit is used, try tomorrow.`;
   return `${pname} returned an error (${status})${detail ? ': ' + String(detail).slice(0, 160) : ''}.`;
 }
-async function callModel(system, history) {
-  const s = S.settings, prov = PROVIDERS[s.provider] ? s.provider : 'gemini', p = PROVIDERS[prov];
-  const model = (s.model || p.model).trim().replace(/^models\//, '');
-  const key = s.apiKey.trim();
-  if (!key) throw new Error('Add an API key in Settings first.');
-  if (!model) throw new Error('Add a model name in Settings first.');
+let lastModel = '';
+const GEMINI_BACKUPS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function callOnce(prov, p, s, model, key, system, history) {
   let res;
   try {
     if (prov === 'gemini') {
@@ -709,7 +708,9 @@ async function callModel(system, history) {
   if (!res.ok) {
     let detail = '';
     try { const j = await res.json(); detail = (j.error && (j.error.message || j.error.status || (typeof j.error === 'string' ? j.error : ''))) || ''; } catch (e) { }
-    throw new Error(errorText(res.status, detail, p.name));
+    const err = new Error(errorText(res.status, detail, p.name));
+    err.status = res.status;
+    throw err;
   }
   const j = await res.json();
   let text = '';
@@ -721,6 +722,35 @@ async function callModel(system, history) {
   }
   if (!text) throw new Error(`${p.name} sent an empty answer. Try again.`);
   return text;
+}
+// Tries your model, waits and retries once if it's busy, then falls back to lighter free Gemini models.
+async function callModel(system, history) {
+  const s = S.settings, prov = PROVIDERS[s.provider] ? s.provider : 'gemini', p = PROVIDERS[prov];
+  const model = (s.model || p.model).trim().replace(/^models\//, '');
+  const key = s.apiKey.trim();
+  if (!key) throw new Error('Add an API key in Settings first.');
+  if (!model) throw new Error('Add a model name in Settings first.');
+  const models = [model];
+  if (prov === 'gemini') GEMINI_BACKUPS.forEach(m => { if (!models.includes(m)) models.push(m); });
+  let lastErr;
+  for (let i = 0; i < models.length; i++) {
+    const tries = i === 0 ? 2 : 1;
+    for (let t = 0; t < tries; t++) {
+      try {
+        const text = await callOnce(prov, p, s, models[i], key, system, history);
+        lastModel = models[i];
+        return text;
+      } catch (e) {
+        if (i > 0 && e.status === 404) break;
+        lastErr = e;
+        const busy = e.status === 429 || (e.status >= 500 && e.status <= 504);
+        if (!busy) throw e;
+        if (e.status === 429) break;
+        if (t < tries - 1) await sleep(1500);
+      }
+    }
+  }
+  throw lastErr;
 }
 async function askAgent(text) {
   text = String(text || '').trim();
@@ -813,7 +843,7 @@ document.addEventListener('click', e => {
     case 'test-ai': {
       b.disabled = true; b.textContent = 'Testing…';
       callModel('Reply with exactly this JSON: {"reply":"ok","actions":[]}', [{ role: 'user', text: 'ping' }])
-        .then(() => toast(`Connected to ${(PROVIDERS[S.settings.provider] || PROVIDERS.gemini).name}.`))
+        .then(() => toast(`Connected to ${(PROVIDERS[S.settings.provider] || PROVIDERS.gemini).name} (${lastModel}).`))
         .catch(err => toast(err.message))
         .finally(() => { b.disabled = false; b.textContent = 'Test connection'; });
       break;
