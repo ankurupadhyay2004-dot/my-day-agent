@@ -134,6 +134,16 @@ main{padding-bottom:calc(var(--tab-h) + var(--safe-b) + 24px)}
 .chip{border:1.5px solid var(--line);background:var(--card);border-radius:999px;padding:8px 14px;font-size:15px;min-height:40px}
 .composer{position:fixed;left:0;right:0;bottom:calc(var(--tab-h) + var(--safe-b));background:var(--paper);border-top:1px solid var(--line);padding:8px 10px;display:flex;gap:8px;z-index:5}
 .composer input{flex:1;min-width:0}
+.composer[hidden]{display:none}
+.mic{flex:none;width:46px;height:46px;border-radius:50%;border:0;background:var(--focus);color:#fff;display:grid;place-items:center}
+.mic svg{width:22px;height:22px}
+.mic:disabled{opacity:.5}
+.recbar{position:fixed;left:0;right:0;bottom:calc(var(--tab-h) + var(--safe-b));background:var(--paper);border-top:1px solid var(--line);padding:8px 10px;display:flex;gap:8px;align-items:center;z-index:5}
+.recbar .live{flex:1;display:flex;align-items:center;gap:10px;font-weight:600}
+.recbar .live i{width:12px;height:12px;border-radius:50%;background:var(--danger)}
+@media (prefers-reduced-motion: no-preference){ .recbar .live i{animation:pulse 1s ease-in-out infinite} @keyframes pulse{50%{opacity:.25}} }
+.voice-row{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:14px;color:var(--focus);font-weight:600;text-align:left;min-height:52px}
+.voice-row svg{width:22px;height:22px;flex:none}
 .agent-pad{height:76px}
 .notice{margin:14px;padding:14px;border-radius:14px;border:1.5px dashed var(--ink-3);font-size:15px;color:var(--ink-2)}
 .notice strong{color:var(--ink);display:block;font-size:17px;margin-bottom:4px}
@@ -171,7 +181,7 @@ main{padding-bottom:calc(var(--tab-h) + var(--safe-b) + 24px)}
   .sheet{animation:up .22s ease-out}
   @keyframes up{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
 }
-@media (min-width:700px){ main{max-width:640px;margin:0 auto} .composer{max-width:640px;margin:0 auto} }
+@media (min-width:700px){ main{max-width:640px;margin:0 auto} .composer,.recbar{max-width:640px;margin:0 auto} }
 </style>
 </head>
 <body>
@@ -253,6 +263,7 @@ function timeParts(t) { if (!t) return ['', '']; const f = fmtTime(t).split(' ')
 const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MO = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const REPEAT_LABEL = { none: '', daily: 'Every day', weekdays: 'Weekdays', weekends: 'Weekends' };
+const MIC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 
 /* ---------- Data model ---------- */
 function occursOn(it, k) {
@@ -423,6 +434,7 @@ function renderToday() {
   <div class="section">
     <h2>What I did</h2>
     <div class="group">
+      <button class="voice-row" data-act="voice-today">${MIC_SVG} Say what you did</button>
       ${logRows}
       <form class="inline" data-form="log"><label class="sr" for="log-in">What did you just do?</label><input id="log-in" class="field" name="text" placeholder="What did you just do?" autocomplete="off" enterkeyhint="done"><button class="btn" type="submit">Log</button></form>
     </div>
@@ -461,7 +473,7 @@ function renderAgent() {
   const s = S.settings, p = PROVIDERS[s.provider] || PROVIDERS.gemini;
   const hasKey = !!s.apiKey.trim();
   const msgs = S.chat.map((m, idx) => {
-    if (m.role === 'user') return `<div class="msg user">${esc(m.text)}</div>`;
+    if (m.role === 'user') return `<div class="msg user">${m.voice ? '🎤 ' : ''}${esc(m.text)}</div>`;
     if (m.role === 'error') return `<div class="msg error">${esc(m.text)}</div>`;
     const did = (m.did || []).length ? `<ul class="did">${m.did.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
     const undo = undoSnaps.has(m.ts) ? `<button class="undo" data-act="undo" data-ts="${m.ts}">Undo these changes</button>` : '';
@@ -474,8 +486,10 @@ function renderAgent() {
   <div class="chat" id="chat">${msgs}${busy ? '<div class="thinking" role="status">Thinking…</div>' : ''}</div>
   ${S.chat.length ? '' : `<div class="chips" style="margin-top:12px">${chips.map(c => `<button class="chip" data-act="ask" data-text="${esc(c)}">${esc(c)}</button>`).join('')}</div>`}
   ${S.chat.length ? '<div class="chips" style="margin-top:8px"><button class="chip" data-act="clear-chat">Clear chat</button></div>' : ''}
+  ${S.chat.length ? '' : '<p class="hint" style="margin:0 18px">Tap the blue mic and just talk, for example: “did gym, read for 20 minutes, skipped the walk”.</p>'}
   <div class="agent-pad"></div>
-  <form class="composer" data-form="ask"><label class="sr" for="ask-in">Message your agent</label><input id="ask-in" class="field" name="text" placeholder="Ask or tell your agent…" autocomplete="off" enterkeyhint="send" ${busy ? 'disabled' : ''}><button class="btn" type="submit" ${busy ? 'disabled' : ''}>Send</button></form>`;
+  ${rec.on ? `<div class="recbar" role="status"><div class="live"><i></i><span>Listening <span id="rec-time" class="num">0:00</span></span></div><button class="btn soft" data-act="voice-cancel">Cancel</button><button class="btn" data-act="voice-stop">Send</button></div>` : ''}
+  <form class="composer" data-form="ask"${rec.on ? ' hidden' : ''}><button type="button" class="mic" data-act="voice" aria-label="Speak to your agent" ${busy ? 'disabled' : ''}>${MIC_SVG}</button><label class="sr" for="ask-in">Message your agent</label><input id="ask-in" class="field" name="text" placeholder="Ask or tell your agent…" autocomplete="off" enterkeyhint="send" ${busy ? 'disabled' : ''}><button class="btn" type="submit" ${busy ? 'disabled' : ''}>Send</button></form>`;
   requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
 }
 
@@ -518,7 +532,7 @@ function renderSettings() {
   <div class="section"><h2>Danger zone</h2><div class="group"><div class="set">
     <button class="btn danger" data-act="erase" id="erase-btn">Erase all data</button>
   </div></div>
-  <p class="hint">My Day Agent v1.1. Open source under the MIT license.</p></div>`;
+  <p class="hint">My Day Agent v1.2. Open source under the MIT license.</p></div>`;
 }
 
 /* ---------- Sheets ---------- */
@@ -587,7 +601,7 @@ function buildContext() {
   lines.push('', 'PLAN COMPLETION, LAST 7 DAYS:');
   lines.push(days.map(k => { const s = dayStats(k); return `${k}: ${s.done}/${s.total}`; }).join('; '));
   lines.push('', `Respond with ONLY a JSON object, no other text:
-{"reply": "short message to the user", "actions": [ ... ]}
+{"heard": "only for voice messages: exactly what the user said", "reply": "short message to the user", "actions": [ ... ]}
 Allowed actions:
 {"type":"add_item","title":"...","date":"YYYY-MM-DD","time":"HH:MM or empty","end":"HH:MM or empty","repeat":"none|daily|weekdays|weekends"}
 {"type":"update_item","id":"...", then any of "title","date","time","end","repeat"}
@@ -603,6 +617,7 @@ Rules:
 - Only change things the user asked for. When asked to plan the day, you may add items, then say what you added.
 - If the user tells you they did something, log it, and mark matching plan items or habits done.
 - If a request is unclear, ask one short question and return no actions.
+- For a voice message, put exactly what the user said in "heard", in the language they spoke. Reply in the language the user used.
 - Keep the reply under 80 words, warm and direct.`);
   return lines.join('\n');
 }
@@ -684,11 +699,12 @@ function errorText(status, detail, pname) {
 let lastModel = '';
 const GEMINI_BACKUPS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function callOnce(prov, p, s, model, key, system, history) {
+async function callOnce(prov, p, s, model, key, system, history, audio) {
   let res;
   try {
     if (prov === 'gemini') {
       const contents = history.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.text }] }));
+      if (audio && contents.length) contents[contents.length - 1].parts = [{ inlineData: { mimeType: audio.mime, data: audio.b64 } }, { text: 'Voice message attached. Put exactly what I said in "heard", then respond.' }];
       res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { responseMimeType: 'application/json' } })
@@ -724,7 +740,7 @@ async function callOnce(prov, p, s, model, key, system, history) {
   return text;
 }
 // Tries your model, waits and retries once if it's busy, then falls back to lighter free Gemini models.
-async function callModel(system, history) {
+async function callModel(system, history, audio) {
   const s = S.settings, prov = PROVIDERS[s.provider] ? s.provider : 'gemini', p = PROVIDERS[prov];
   const model = (s.model || p.model).trim().replace(/^models\//, '');
   const key = s.apiKey.trim();
@@ -737,7 +753,7 @@ async function callModel(system, history) {
     const tries = i === 0 ? 2 : 1;
     for (let t = 0; t < tries; t++) {
       try {
-        const text = await callOnce(prov, p, s, models[i], key, system, history);
+        const text = await callOnce(prov, p, s, models[i], key, system, history, audio);
         lastModel = models[i];
         return text;
       } catch (e) {
@@ -752,19 +768,21 @@ async function callModel(system, history) {
   }
   throw lastErr;
 }
-async function askAgent(text) {
+async function askAgent(text, audio) {
   text = String(text || '').trim();
-  if (!text || busy) return;
+  if ((!text && !audio) || busy) return;
   if (!S.settings.apiKey.trim()) { toast('Add a free AI key in Settings first.'); view.tab = 'settings'; render(); return; }
-  S.chat.push({ role: 'user', text, ts: Date.now() });
+  const mine = audio ? { role: 'user', text: 'Voice message', voice: true, ts: Date.now() } : { role: 'user', text, ts: Date.now() };
+  S.chat.push(mine);
   if (S.chat.length > 200) S.chat = S.chat.slice(-200);
   save(); busy = true; renderAgent();
   try {
     let history = S.chat.filter(m => m.role === 'user' || m.role === 'assistant').slice(-12)
       .map(m => ({ role: m.role, text: m.role === 'assistant' && (m.did || []).length ? `${m.text}\n(Changes made: ${m.did.join('; ')})` : m.text }));
     while (history.length && history[0].role !== 'user') history.shift();
-    const raw = await callModel(buildContext(), history);
+    const raw = await callModel(buildContext(), history, audio);
     const out = parseAgent(raw);
+    if (audio && out.heard) mine.text = String(out.heard).slice(0, 1000);
     const before = snapData();
     const did = applyActions(out.actions);
     const ts = Date.now();
@@ -775,6 +793,77 @@ async function askAgent(text) {
   }
   busy = false; save(); renderAgent();
 }
+
+/* ---------- Voice ---------- */
+// iPhone home-screen apps can't use built-in speech recognition, so we record audio,
+// turn it into a small 16 kHz WAV and let Gemini listen to it.
+const rec = { on: false, processing: false, mr: null, stream: null, chunks: [], start: 0, timer: null, cancel: false };
+const fmtDur = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
+async function startVoice() {
+  if (busy || rec.on || rec.processing) return;
+  if (!S.settings.apiKey.trim()) { toast('Add a free AI key in Settings first.'); view.tab = 'settings'; render(); return; }
+  if ((PROVIDERS[S.settings.provider] ? S.settings.provider : 'gemini') !== 'gemini') { toast('Voice works with Gemini. Pick it in Settings, or use the mic on your keyboard.'); return; }
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder)) { toast("Voice recording isn't available here. Use the mic on your keyboard instead."); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { toast('No access to the microphone. Allow it when your iPhone asks, then try again.'); return; }
+  const type = ['audio/mp4', 'audio/webm'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+  let mr;
+  try { mr = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream); }
+  catch (e) { stream.getTracks().forEach(t => t.stop()); toast("Couldn't start recording. Try again."); return; }
+  Object.assign(rec, { on: true, mr, stream, chunks: [], start: Date.now(), cancel: false });
+  mr.ondataavailable = e => { if (e.data && e.data.size) rec.chunks.push(e.data); };
+  mr.onstop = onVoiceStop;
+  mr.start(1000);
+  rec.timer = setInterval(() => {
+    const el = $('#rec-time'); if (el) el.textContent = fmtDur(Date.now() - rec.start);
+    if (Date.now() - rec.start >= 90000) stopVoice(false);
+  }, 250);
+  if (view.tab === 'agent') renderAgent();
+}
+function stopVoice(cancel) {
+  if (!rec.on) return;
+  rec.on = false; rec.cancel = !!cancel; clearInterval(rec.timer);
+  if (!cancel) rec.processing = true;
+  try { if (rec.mr && rec.mr.state !== 'inactive') rec.mr.stop(); } catch (e) { rec.processing = false; }
+  if (rec.stream) rec.stream.getTracks().forEach(t => t.stop());
+  if (view.tab === 'agent') renderAgent();
+}
+async function onVoiceStop() {
+  const chunks = rec.chunks; rec.chunks = [];
+  if (rec.cancel) { rec.processing = false; return; }
+  const blob = new Blob(chunks, { type: (rec.mr && rec.mr.mimeType) || 'audio/mp4' });
+  if (Date.now() - rec.start < 700 || blob.size < 800) { rec.processing = false; toast('That was too short. Tap the mic, speak, then tap Send.'); return; }
+  let b64;
+  try { b64 = await toWav16k(blob); }
+  catch (e) { rec.processing = false; toast("Couldn't read the recording. Try again, or use the mic on your keyboard."); return; }
+  rec.processing = false;
+  askAgent('', { mime: 'audio/wav', b64 });
+}
+async function toWav16k(blob) {
+  const buf = await blob.arrayBuffer();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC();
+  const audio = await new Promise((res, rej) => ac.decodeAudioData(buf, res, rej));
+  if (ac.close) ac.close();
+  const rate = 16000, len = Math.max(1, Math.ceil(audio.duration * rate));
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const off = new OAC(1, len, rate);
+  const src = off.createBufferSource(); src.buffer = audio; src.connect(off.destination); src.start(0);
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const view16 = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) view16.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); view16.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  view16.setUint32(16, 16, true); view16.setUint16(20, 1, true); view16.setUint16(22, 1, true);
+  view16.setUint32(24, rate, true); view16.setUint32(28, rate * 2, true); view16.setUint16(32, 2, true); view16.setUint16(34, 16, true);
+  str(36, 'data'); view16.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) { const v = Math.max(-1, Math.min(1, pcm[i])); view16.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7FFF, true); }
+  const bytes = new Uint8Array(view16.buffer);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && rec.on) stopVoice(true); });
 
 /* ---------- Backup ---------- */
 async function exportBackup() {
@@ -812,7 +901,7 @@ function importBackup(file) {
 let eraseArmed = false;
 document.addEventListener('click', e => {
   const tab = e.target.closest('.tab');
-  if (tab) { view.tab = tab.dataset.tab; if (view.tab === 'today') view.day = todayKey(); render(); window.scrollTo(0, view.tab === 'agent' ? document.body.scrollHeight : 0); return; }
+  if (tab) { if (rec.on) stopVoice(true); view.tab = tab.dataset.tab; if (view.tab === 'today') view.day = todayKey(); render(); window.scrollTo(0, view.tab === 'agent' ? document.body.scrollHeight : 0); return; }
   if (e.target === $('#sheet')) { closeSheet(); return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act, id = b.dataset.id;
@@ -838,6 +927,10 @@ document.addEventListener('click', e => {
       save(); closeSheet(); render(); toast(`Deleted ${h ? h.name : 'habit'}.`, () => restoreData(before)); break;
     }
     case 'ask': askAgent(b.dataset.text); break;
+    case 'voice': startVoice(); break;
+    case 'voice-stop': stopVoice(false); break;
+    case 'voice-cancel': stopVoice(true); break;
+    case 'voice-today': view.tab = 'agent'; render(); startVoice(); break;
     case 'clear-chat': S.chat = []; undoSnaps.clear(); save(); renderAgent(); break;
     case 'undo': { const ts = +b.dataset.ts; const snap = undoSnaps.get(ts); if (snap) { undoSnaps.delete(ts); restoreData(snap); toast('Changes undone.'); } break; }
     case 'test-ai': {
