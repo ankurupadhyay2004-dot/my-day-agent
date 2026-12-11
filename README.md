@@ -11,6 +11,7 @@ It runs as a web app from GitHub Pages and keeps all your data on your phone.
 - **Habits**: tick off each day and see your streak, plus how much of your plan you finished over the last 7 days.
 - **Agent**: chat in plain English, for example "add gym 7 to 8 pm on weekdays", "I just finished reading" or "how did I do this week?". The agent adds, edits and ticks things off for you, and every change has an Undo button.
 - **Voice**: tap the blue mic (or "Say what you did" on Today) and just talk. The agent hears it and updates your plan, habits and log. Needs the Gemini key.
+- **Day summaries**: tell the agent your whole day in one go, in any order. It splits it into separate activities with times, categories (work, learning, health, social, personal, rest) and durations, ticks off matching plan items and habits, and adds anything you plan for later.
 - **Backup**: download your data as a file and restore it later.
 
 ## Put it on your iPhone (about 10 minutes, free)

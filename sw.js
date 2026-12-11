@@ -1,6 +1,6 @@
 // Offline support for My Day Agent.
 // Bump VERSION whenever you change index.html so phones pick up the new copy.
-const VERSION = 'mda-v1.2.0';
+const VERSION = 'mda-v1.3.0';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {

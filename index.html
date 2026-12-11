@@ -97,6 +97,10 @@ main{padding-bottom:calc(var(--tab-h) + var(--safe-b) + 24px)}
 .log-row .time{width:64px;flex:none;font-family:var(--f-round);font-variant-numeric:tabular-nums;font-size:15px;line-height:1.15;color:var(--ink-2)}
 .log-row .time small{display:block;font-size:12px;color:var(--ink-3)}
 .log-row .txt{flex:1;overflow-wrap:anywhere}
+.lmeta{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2);margin-top:2px}
+.lmeta i,.catsum i{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.catsum{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px}
+.catsum span{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:13px}
 .x{border:0;background:none;width:44px;height:44px;color:var(--ink-3);font-size:22px;line-height:1}
 
 /* Habits */
@@ -263,6 +267,9 @@ function timeParts(t) { if (!t) return ['', '']; const f = fmtTime(t).split(' ')
 const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MO = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const REPEAT_LABEL = { none: '', daily: 'Every day', weekdays: 'Weekdays', weekends: 'Weekends' };
+const CATS = { work: ['Work', '#2F7FD8'], learning: ['Learning', '#7A5BA8'], health: ['Health', '#24915F'], social: ['Social', '#D9821F'], personal: ['Personal', '#C2577A'], rest: ['Rest', '#6B7C8E'] };
+const fmtMins = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}`;
+const logSort = (a, b) => (a.time || '99:99').localeCompare(b.time || '99:99');
 const MIC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 
 /* ---------- Data model ---------- */
@@ -409,8 +416,11 @@ function renderToday() {
   if (!nowPlaced && its.length) rows += `<div class="nowline">Now ${esc(fmtTime(nowHM()))}</div>`;
   if (!its.length) rows = `<div class="empty">${isToday ? 'Your day is open. Add your first task, or ask the agent to plan it.' : 'Nothing planned for this day.'}</div>`;
 
-  const logs = S.log.filter(l => l.date === k).sort((a, b) => a.time.localeCompare(b.time));
-  const logRows = logs.map(l => { const [lt, la] = timeParts(l.time); return `<div class="log-row"><div class="time">${esc(lt)}<small>${esc(la)}</small></div><div class="txt">${esc(l.text)}</div><button class="x" data-act="del-log" data-id="${esc(l.id)}" aria-label="Delete log: ${esc(l.text)}">×</button></div>`; }).join('');
+  const logs = S.log.filter(l => l.date === k).sort(logSort);
+  const sums = {};
+  logs.forEach(l => { if (!CATS[l.cat]) return; const x = sums[l.cat] = sums[l.cat] || { n: 0, m: 0 }; x.n++; x.m += l.mins || 0; });
+  const catSum = Object.keys(sums).length ? `<div class="catsum">${Object.keys(CATS).filter(c => sums[c]).map(c => `<span><i style="background:${CATS[c][1]}"></i>${CATS[c][0]} ${sums[c].m ? fmtMins(sums[c].m) : sums[c].n + (sums[c].n > 1 ? ' things' : ' thing')}</span>`).join('')}</div>` : '';
+  const logRows = catSum + logs.map(l => { const [lt, la] = timeParts(l.time); const c = CATS[l.cat]; const meta = (c || l.mins) ? `<span class="lmeta">${c ? `<i style="background:${c[1]}"></i>${c[0]}` : ''}${l.mins ? `${c ? ', ' : ''}${fmtMins(l.mins)}` : ''}</span>` : ''; return `<div class="log-row"><div class="time">${l.time ? `${l.approx ? '~' : ''}${esc(lt)}<small>${esc(la)}</small>` : '<small>Sometime</small>'}</div><div class="txt">${esc(l.text)}${meta}</div><button class="x" data-act="del-log" data-id="${esc(l.id)}" aria-label="Delete log: ${esc(l.text)}">×</button></div>`; }).join('');
 
   $('#v-today').innerHTML = `
   <header class="${sk.cls}" style="${sk.style}">
@@ -486,7 +496,7 @@ function renderAgent() {
   <div class="chat" id="chat">${msgs}${busy ? '<div class="thinking" role="status">Thinking…</div>' : ''}</div>
   ${S.chat.length ? '' : `<div class="chips" style="margin-top:12px">${chips.map(c => `<button class="chip" data-act="ask" data-text="${esc(c)}">${esc(c)}</button>`).join('')}</div>`}
   ${S.chat.length ? '<div class="chips" style="margin-top:8px"><button class="chip" data-act="clear-chat">Clear chat</button></div>' : ''}
-  ${S.chat.length ? '' : '<p class="hint" style="margin:0 18px">Tap the blue mic and just talk, for example: “did gym, read for 20 minutes, skipped the walk”.</p>'}
+  ${S.chat.length ? '' : '<p class="hint" style="margin:0 18px">Tap the blue mic and tell it your day in any order, for example: “woke up late, office till 6, gym in the evening for an hour, didn’t read”. It sorts everything out for you.</p>'}
   <div class="agent-pad"></div>
   ${rec.on ? `<div class="recbar" role="status"><div class="live"><i></i><span>Listening <span id="rec-time" class="num">0:00</span></span></div><button class="btn soft" data-act="voice-cancel">Cancel</button><button class="btn" data-act="voice-stop">Send</button></div>` : ''}
   <form class="composer" data-form="ask"${rec.on ? ' hidden' : ''}><button type="button" class="mic" data-act="voice" aria-label="Speak to your agent" ${busy ? 'disabled' : ''}>${MIC_SVG}</button><label class="sr" for="ask-in">Message your agent</label><input id="ask-in" class="field" name="text" placeholder="Ask or tell your agent…" autocomplete="off" enterkeyhint="send" ${busy ? 'disabled' : ''}><button class="btn" type="submit" ${busy ? 'disabled' : ''}>Send</button></form>`;
@@ -532,7 +542,7 @@ function renderSettings() {
   <div class="section"><h2>Danger zone</h2><div class="group"><div class="set">
     <button class="btn danger" data-act="erase" id="erase-btn">Erase all data</button>
   </div></div>
-  <p class="hint">My Day Agent v1.2. Open source under the MIT license.</p></div>`;
+  <p class="hint">My Day Agent v1.3. Open source under the MIT license.</p></div>`;
 }
 
 /* ---------- Sheets ---------- */
@@ -596,8 +606,8 @@ function buildContext() {
   const days = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6));
   lines.push(...(S.habits.length ? S.habits.map(h => `- id=${h.id} | ${h.name} | streak ${streak(h.id)} | today ${habitDone(t, h.id) ? 'done' : 'not done'} | ${days.map(k => habitDone(k, h.id) ? 1 : 0).join('')}`) : ['(none)']));
   lines.push('', "TODAY'S ACTIVITY LOG:");
-  const lg = S.log.filter(l => l.date === t).sort((a, b) => a.time.localeCompare(b.time));
-  lines.push(...(lg.length ? lg.map(l => `- ${l.time} ${l.text}`) : ['(empty)']));
+  const lg = S.log.filter(l => l.date === t).sort(logSort);
+  lines.push(...(lg.length ? lg.map(l => `- ${l.time || '?'} ${l.text}${l.cat ? ' [' + l.cat + ']' : ''}${l.mins ? ' ' + l.mins + ' min' : ''}`) : ['(empty)']));
   lines.push('', 'PLAN COMPLETION, LAST 7 DAYS:');
   lines.push(days.map(k => { const s = dayStats(k); return `${k}: ${s.done}/${s.total}`; }).join('; '));
   lines.push('', `Respond with ONLY a JSON object, no other text:
@@ -610,7 +620,7 @@ Allowed actions:
 {"type":"add_habit","name":"..."}
 {"type":"check_habit","id":"...","date":"YYYY-MM-DD","done":true or false}
 {"type":"delete_habit","id":"..."}
-{"type":"log","text":"what the user did","time":"HH:MM (optional, default now)"}
+{"type":"log","text":"short activity name","date":"YYYY-MM-DD (default today)","time":"HH:MM or empty","approx":true if the time is your guess,"category":"work|learning|health|social|personal|rest","minutes":number or 0}
 Rules:
 - Use 24-hour HH:MM in actions. Use friendly 12-hour times in the reply.
 - Only use ids listed above. Never invent ids.
@@ -618,7 +628,13 @@ Rules:
 - If the user tells you they did something, log it, and mark matching plan items or habits done.
 - If a request is unclear, ask one short question and return no actions.
 - For a voice message, put exactly what the user said in "heard", in the language they spoke. Reply in the language the user used.
-- Keep the reply under 80 words, warm and direct.`);
+- The user often describes their day in one messy message, in any order and any mix of languages. Split it into separate activities: one "log" action per activity, with a short clear name (2 to 6 words), the best category, minutes if they said how long, and a time.
+- If they gave no exact time, estimate it from words like morning (09:00), afternoon (14:00), evening (18:00) or night (21:00), or from the order of events, and set "approx": true. If there is no clue at all, leave time empty.
+- Use "date" for the day they are describing, so yesterday's summary goes on yesterday's date.
+- Mark matching plan items and habits done. Turn future plans ("need to call the bank tomorrow") into add_item on that date.
+- Never log the same activity twice; check today's activity log above first.
+- After a day summary, recap in 2 to 4 short lines what you logged and what is still open.
+- Keep the reply under 100 words, warm and direct.`);
   return lines.join('\n');
 }
 function parseAgent(text) {
@@ -632,7 +648,7 @@ function applyActions(actions) {
   const did = [];
   if (!Array.isArray(actions)) return did;
   const t = todayKey();
-  for (const a of actions.slice(0, 25)) {
+  for (const a of actions.slice(0, 40)) {
     if (!a || typeof a !== 'object') continue;
     const item = a.id ? S.items.find(i => i.id === a.id) : null;
     const habit = a.id ? S.habits.find(h => h.id === a.id) : null;
@@ -681,8 +697,14 @@ function applyActions(actions) {
       }
       case 'log': {
         const text = String(a.text || '').trim().slice(0, 200); if (!text) break;
-        const time = normTime(a.time) || nowHM();
-        S.log.push({ id: uid(), date: t, time, text }); did.push(`Logged at ${fmtTime(time)}: ${text}`); break;
+        const date = validDate(a.date) && a.date <= t ? a.date : t;
+        const time = normTime(a.time) || (date === t && !a.approx && !('time' in a) ? nowHM() : '');
+        const cat = CATS[String(a.category || '').toLowerCase()] ? String(a.category).toLowerCase() : '';
+        const mins = Math.max(0, Math.min(1440, Math.round(+a.minutes || 0))) || 0;
+        const entry = { id: uid(), date, time, text };
+        if (cat) entry.cat = cat; if (mins) entry.mins = mins; if (a.approx && time) entry.approx = true;
+        S.log.push(entry);
+        did.push(`Logged${date !== t ? ' for ' + date : ''}${time ? ' at ' + (entry.approx ? '~' : '') + fmtTime(time) : ''}: ${text}${cat ? ' (' + CATS[cat][0] + (mins ? ', ' + fmtMins(mins) : '') + ')' : ''}`); break;
       }
     }
   }
